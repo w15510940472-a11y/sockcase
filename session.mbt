@@ -3,6 +3,7 @@
 pub(all) enum Action {
   Write(Bytes)
   Await(Int32)
+  QuietFor(Int32)
   Pass
   Fail(String)
 }
@@ -78,6 +79,25 @@ pub fn Session::written(self : Session) -> Unit {
 }
 
 ///|
+/// Apply a deadline for the supplied operation. Timers for earlier operations are ignored.
+pub fn Session::timed_out(self : Session, step : Int32) -> Unit {
+  guard step == self.step() && self.failure is None else { return }
+  match self.spec.steps.get(self.cursor) {
+    Some(Quiet(_)) if self.offset == self.inbox.length() && !self.eof =>
+      self.cursor += 1
+    Some(Send(_)) => self.failure = Some("timed out writing request")
+    Some(Expect(bytes)) =>
+      self.failure = Some(
+        "timed out after \{self.matched} of \{bytes.length()} expected bytes",
+      )
+    Some(ExpectEof) => self.failure = Some("timed out waiting for EOF")
+    Some(Quiet(_)) =>
+      self.failure = Some("peer was not quiet for the entire interval")
+    None => ()
+  }
+}
+
+///|
 /// Consume available replies and return the next transport action.
 pub fn Session::next(self : Session) -> Action {
   if self.failure is Some(message) {
@@ -87,6 +107,15 @@ pub fn Session::next(self : Session) -> Action {
     match self.spec.steps[self.cursor] {
       Send(_) if self.eof => return Fail("peer closed before the next write")
       Send(payload) => return Write(payload)
+      Quiet(ms) => {
+        if self.offset < self.inbox.length() {
+          return Fail("received bytes during a quiet interval")
+        }
+        if self.eof {
+          return Fail("peer closed during a quiet interval")
+        }
+        return QuietFor(ms)
+      }
       ExpectEof => {
         if self.offset < self.inbox.length() {
           return Fail("received bytes while waiting for EOF")

@@ -18,4 +18,5 @@ pub(all) enum Step {
   Send(Bytes)
   Expect(Bytes)
   ExpectEof
+  Quiet(Int32)
 }

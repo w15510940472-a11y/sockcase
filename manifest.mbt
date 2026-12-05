@@ -99,6 +99,7 @@ fn parse_step(value : Json, path : String) -> Step raise ManifestError {
       "expect_hex" => Expect(parse_payload(value, field, is_hex=true))
       "expect_eof" if value is True => ExpectEof
       "expect_eof" => raise Invalid(path=field, detail="expected true")
+      "quiet_ms" => Quiet(integer(value, 1, 60000, field))
       _ => raise Invalid(path=field, detail="unknown operation")
     }
   }
