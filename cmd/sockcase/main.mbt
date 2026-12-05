@@ -1,7 +1,7 @@
 ///|
 fn show_usage(write : (String) -> Unit) -> Unit {
   write("Usage: sockcase check <suite.json>")
-  write("       sockcase run <suite.json> <local-endpoint>")
+  write("       sockcase run <suite.json> <local-endpoint> [--json]")
 }
 
 ///|
@@ -26,6 +26,15 @@ fn load_suite(path : String, run : (@spec.Suite) -> Unit) -> Unit {
 }
 
 ///|
+fn run_from_file(path : String, endpoint : String, json~ : Bool) -> Unit {
+  if local_endpoint(endpoint) {
+    load_suite(path, suite => run_suite(suite, endpoint, json~))
+  } else {
+    input_error("expected a Unix socket path or a local Windows named pipe")
+  }
+}
+
+///|
 fn main {
   match cli_args() {
     ["--help"] | ["-h"] => show_usage(stdout_line)
@@ -33,12 +42,9 @@ fn main {
       load_suite(path, suite => {
         stdout_line("Valid suite: \{suite.cases.length()} case(s)")
       })
-    ["run", path, endpoint] =>
-      if local_endpoint(endpoint) {
-        load_suite(path, suite => run_suite(suite, endpoint))
-      } else {
-        input_error("expected a Unix socket path or a local Windows named pipe")
-      }
+    ["run", path, endpoint] => run_from_file(path, endpoint, json=false)
+    ["run", path, endpoint, "--json"] =>
+      run_from_file(path, endpoint, json=true)
     _ => {
       show_usage(stderr_line)
       exit_code(2)

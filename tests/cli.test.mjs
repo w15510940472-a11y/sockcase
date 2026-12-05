@@ -132,3 +132,16 @@ test("distinguishes malformed input from an unavailable socket", async t => {
   assert.equal(run.code, 1, run.stderr + run.stdout);
   assert.match(run.stdout, /FAIL unavailable \[connect\]: socket error:/);
 });
+
+test("reports stable machine-readable failures without human output", async t => {
+  const ctx = await context(t);
+  const path = await ctx.manifest([{ name: "missing", steps: [{ expect_hex: "00" }] }]);
+  const result = await invoke("run", path, ctx.address, "--json");
+  const report = JSON.parse(result.stdout);
+  assert.equal(result.code, 1);
+  assert.equal(report.version, 1);
+  assert.equal(report.failed, 1);
+  assert.deepEqual(report.cases.map(({ name, passed, step }) => ({ name, passed, step })),
+    [{ name: "missing", passed: false, step: 0 }]);
+  assert.match(report.cases[0].message, /^socket error: /);
+});

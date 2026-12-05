@@ -133,29 +133,22 @@ fn run_case(
 }
 
 ///|
-fn run_suite(suite : @spec.Suite, endpoint : String) -> Unit {
-  fn next_case(index : Int32, failed : Int32) {
+fn run_suite(suite : @spec.Suite, endpoint : String, json~ : Bool) -> Unit {
+  let results : Array[CaseResult] = []
+  fn next_case(index : Int32) {
     if index == suite.cases.length() {
-      stdout_line("\{index - failed} passed, \{failed} failed")
-      if failed > 0 {
-        exit_code(1)
-      }
+      finish_report(results, json~)
       return
     }
     let spec = suite.cases[index]
     run_case(spec, endpoint, (step, failure) => {
-      match failure {
-        None => {
-          stdout_line("PASS \{spec.name} (\{step} steps)")
-          next_case(index + 1, failed)
-        }
-        Some(message) => {
-          let location = if step == 0 { "connect" } else { "step \{step}" }
-          stdout_line("FAIL \{spec.name} [\{location}]: \{message}")
-          next_case(index + 1, failed + 1)
-        }
+      let result : CaseResult = { name: spec.name, step, failure, }
+      results.push(result)
+      if !json {
+        result.print()
       }
+      next_case(index + 1)
     })
   }
-  next_case(0, 0)
+  next_case(0)
 }
