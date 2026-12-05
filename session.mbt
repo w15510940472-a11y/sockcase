@@ -16,12 +16,27 @@ struct Session {
   mut inbox : Array[Byte]
   mut offset : Int32
   mut failure : String?
+  mut eof : Bool
 }
 
 ///|
 /// Start a conversation using a validated case.
 pub fn Session::new(spec : Case) -> Session {
-  { spec, cursor: 0, matched: 0, inbox: [], offset: 0, failure: None, }
+  {
+    spec,
+    cursor: 0,
+    matched: 0,
+    inbox: [],
+    offset: 0,
+    failure: None,
+    eof: false,
+  }
+}
+
+///|
+/// Mark the peer's end of stream. Pending expectations are checked by `next`.
+pub fn Session::end(self : Session) -> Unit {
+  self.eof = true
 }
 
 ///|
@@ -70,7 +85,17 @@ pub fn Session::next(self : Session) -> Action {
   }
   while self.cursor < self.spec.steps.length() {
     match self.spec.steps[self.cursor] {
+      Send(_) if self.eof => return Fail("peer closed before the next write")
       Send(payload) => return Write(payload)
+      ExpectEof => {
+        if self.offset < self.inbox.length() {
+          return Fail("received bytes while waiting for EOF")
+        }
+        if !self.eof {
+          return Await(self.spec.timeout_ms)
+        }
+        self.cursor += 1
+      }
       Expect(wanted) => {
         while self.matched < wanted.length() &&
               self.offset < self.inbox.length() {
@@ -88,6 +113,11 @@ pub fn Session::next(self : Session) -> Action {
           self.offset += 1
         }
         if self.matched < wanted.length() {
+          if self.eof {
+            return Fail(
+              "peer closed after \{self.matched} of \{wanted.length()} expected bytes",
+            )
+          }
           return Await(self.spec.timeout_ms)
         }
         self.matched = 0

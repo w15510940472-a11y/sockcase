@@ -17,4 +17,5 @@ pub(all) struct Case {
 pub(all) enum Step {
   Send(Bytes)
   Expect(Bytes)
+  ExpectEof
 }

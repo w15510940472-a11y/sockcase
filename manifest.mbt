@@ -97,6 +97,8 @@ fn parse_step(value : Json, path : String) -> Step raise ManifestError {
       "expect_text" => Expect(parse_payload(value, field, is_hex=false))
       "send_hex" => Send(parse_payload(value, field, is_hex=true))
       "expect_hex" => Expect(parse_payload(value, field, is_hex=true))
+      "expect_eof" if value is True => ExpectEof
+      "expect_eof" => raise Invalid(path=field, detail="expected true")
       _ => raise Invalid(path=field, detail="unknown operation")
     }
   }
@@ -115,7 +117,12 @@ fn parse_case(value : Json, path : String) -> Case raise ManifestError {
   let steps = array_value(required(fields, "steps", path), 64, "\{path}.steps")
   let commands : Array[Step] = []
   for index, step in steps {
-    commands.push(parse_step(step, "\{path}.steps[\{index}]"))
+    let field = "\{path}.steps[\{index}]"
+    let command = parse_step(step, field)
+    if command is ExpectEof && index + 1 < steps.length() {
+      raise Invalid(path=field, detail="expect_eof must be the last operation")
+    }
+    commands.push(command)
   }
   { name, timeout_ms, steps: commands, }
 }
