@@ -1,6 +1,7 @@
 ///|
 fn show_usage(write : (String) -> Unit) -> Unit {
   write("Usage: sockcase check <suite.json>")
+  write("       sockcase run <suite.json> <local-endpoint>")
 }
 
 ///|
@@ -32,6 +33,12 @@ fn main {
       load_suite(path, suite => {
         stdout_line("Valid suite: \{suite.cases.length()} case(s)")
       })
+    ["run", path, endpoint] =>
+      if local_endpoint(endpoint) {
+        load_suite(path, suite => run_suite(suite, endpoint))
+      } else {
+        input_error("expected a Unix socket path or a local Windows named pipe")
+      }
     _ => {
       show_usage(stderr_line)
       exit_code(2)
