@@ -1,0 +1,50 @@
+{
+  "version": 1,
+  "cases": [
+    {
+      "name": "daemon health: fragmented text reply",
+      "steps": [
+        {
+          "send_text": "HEALTH\n"
+        },
+        {
+          "expect_text": "ready\n"
+        },
+        {
+          "expect_eof": true
+        }
+      ]
+    },
+    {
+      "name": "device bridge: binary echo including NUL",
+      "steps": [
+        {
+          "send_hex": "010080ff"
+        },
+        {
+          "expect_hex": "0080ff"
+        },
+        {
+          "expect_eof": true
+        }
+      ]
+    },
+    {
+      "name": "supervisor: no unsolicited output before querying status",
+      "steps": [
+        {
+          "quiet_ms": 30
+        },
+        {
+          "send_text": "STATUS\n"
+        },
+        {
+          "expect_text": "running\n"
+        },
+        {
+          "expect_eof": true
+        }
+      ]
+    }
+  ]
+}
