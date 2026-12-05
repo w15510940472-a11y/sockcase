@@ -93,8 +93,10 @@ fn parse_step(value : Json, path : String) -> Step raise ManifestError {
   for operation, value in fields {
     let field = "\{path}.\{operation}"
     return match operation {
-      "send_text" => Send(@utf8.encode(text_value(value, field)))
-      "expect_text" => Expect(@utf8.encode(text_value(value, field)))
+      "send_text" => Send(parse_payload(value, field, is_hex=false))
+      "expect_text" => Expect(parse_payload(value, field, is_hex=false))
+      "send_hex" => Send(parse_payload(value, field, is_hex=true))
+      "expect_hex" => Expect(parse_payload(value, field, is_hex=true))
       _ => raise Invalid(path=field, detail="unknown operation")
     }
   }
@@ -121,6 +123,9 @@ fn parse_case(value : Json, path : String) -> Case raise ManifestError {
 ///|
 /// Read a version 1 JSON test suite. Reject unknown keys and duplicate case names.
 pub fn parse_suite(source : StringView) -> Suite raise ManifestError {
+  guard source.length() <= 1048576 else {
+    raise Invalid(path="$", detail="manifest exceeds 1,048,576 characters")
+  }
   let value = @json.parse(source, reject_duplicate_keys=true) catch {
     err => raise Invalid(path="$", detail="invalid JSON: \{err}")
   }
