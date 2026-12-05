@@ -1,0 +1,55 @@
+// Generated using `moon info`, DON'T EDIT IT
+package "w15510940472-a11y/sockcase"
+
+import {
+  "moonbitlang/core/debug",
+}
+
+// Values
+pub fn parse_suite(StringView) -> Suite raise ManifestError
+
+// Errors
+#derive(@debug.Debug)
+pub suberror ManifestError {
+  Invalid(path~ : String, detail~ : String)
+}
+pub fn ManifestError::message(Self) -> String
+
+// Types and methods
+pub(all) enum Action {
+  Write(Bytes)
+  Await(Int32)
+  QuietFor(Int32)
+  Pass
+  Fail(String)
+}
+
+pub(all) struct Case {
+  name : String
+  timeout_ms : Int32
+  steps : Array[Step]
+}
+
+type Session
+pub fn Session::end(Self) -> Unit
+pub fn Session::new(Case) -> Self
+pub fn Session::next(Self) -> Action
+pub fn Session::receive(Self, Bytes) -> Unit
+pub fn Session::step(Self) -> Int32
+pub fn Session::timed_out(Self, Int32) -> Unit
+pub fn Session::written(Self) -> Unit
+
+pub(all) enum Step {
+  Send(Bytes)
+  Expect(Bytes)
+  ExpectEof
+  Quiet(Int32)
+}
+
+pub(all) struct Suite {
+  cases : Array[Case]
+}
+
+// Type aliases
+
+// Traits

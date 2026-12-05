@@ -1,0 +1,15 @@
+// Generated using `moon info`, DON'T EDIT IT
+package "w15510940472-a11y/sockcase/cmd/sockcase"
+
+// Values
+
+// Errors
+
+// Types and methods
+type Socket
+
+type Timer
+
+// Type aliases
+
+// Traits
