@@ -1,0 +1,79 @@
+{
+  "version": 1,
+  "vars": {
+    "client": "sockcase-demo"
+  },
+  "defaults": {
+    "timeout_ms": 1500,
+    "tags": ["rpc"]
+  },
+  "cases": [
+    {
+      "name": "lsp-style json handshake and session variable binding",
+      "description": "Negotiate Content-Length JSON-RPC session token, then authenticate via interpolated line command.",
+      "tags": ["json", "auth"],
+      "steps": [
+        {
+          "send_json": {
+            "payload": {
+              "jsonrpc": "2.0",
+              "id": 1,
+              "method": "session/open",
+              "params": { "client": "{{client}}" }
+            },
+            "framing": "content_length"
+          }
+        },
+        {
+          "expect_json": {
+            "framing": "content_length",
+            "rules": {
+              "$.jsonrpc": "2.0",
+              "$.id": 1,
+              "$.result.ok": true,
+              "$.result.token": { "type": "string" }
+            },
+            "capture": {
+              "token": "$.result.token"
+            }
+          }
+        },
+        { "send_template": "AUTH {{token}}\n" },
+        { "expect_line": { "glob": "READY session={{token}} *" } },
+        { "expect_eof": true }
+      ]
+    },
+    {
+      "name": "fragmented client write into u32be binary frame",
+      "description": "Split a binary frame header+body into 2-byte chunks to verify server-side stream reassembly.",
+      "tags": ["binary", "framing"],
+      "steps": [
+        {
+          "send_chunked": {
+            "hex": "0000000450494e47",
+            "chunk_size": 2,
+            "delay_ms": 5
+          }
+        },
+        {
+          "expect_frame": {
+            "codec": "u32be",
+            "hex": "504f4e47"
+          }
+        },
+        { "expect_eof": true }
+      ]
+    },
+    {
+      "name": "quiet batch delimiter and captured status line",
+      "description": "Require daemon silence before sending a batch command, then assert exact line + capture.",
+      "tags": ["quiet", "line"],
+      "steps": [
+        { "quiet_ms": 25 },
+        { "send_text": "BATCH:alpha,beta\n" },
+        { "expect_line": { "exact": "COUNT=2", "save_as": "count" } },
+        { "expect_eof": true }
+      ]
+    }
+  ]
+}

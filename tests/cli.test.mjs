@@ -41,9 +41,9 @@ async function context(t) {
   };
 }
 
-async function listen(t, address, handle) {
+async function listen(t, address, handle, options = {}) {
   const sockets = new Set();
-  const server = createServer(socket => {
+  const server = createServer(options, socket => {
     sockets.add(socket);
     socket.on("error", () => {});
     socket.once("close", () => sockets.delete(socket));
@@ -162,4 +162,163 @@ test("supports --filter case selection and --junit XML output", async t => {
 
   const missing = await invoke("run", path, ctx.address, "--filter", "does-not-exist");
   assert.equal(missing.code, 2);
+});
+
+test("supports Content-Length JSON-RPC capture, send_template, send_chunked, and u32be frame", async t => {
+  const ctx = await context(t);
+  await listen(t, ctx.address, socket => {
+    let buf = Buffer.alloc(0);
+    let mode = null;
+    socket.on("data", chunk => {
+      buf = Buffer.concat([buf, chunk]);
+      if (mode === null) {
+        mode = buf.toString("utf8").startsWith("Content-Length:") ? "rpc" : "chunked";
+      }
+      if (mode === "rpc") {
+        const idx = buf.indexOf("\r\n\r\n");
+        if (idx !== -1) {
+          const m = /Content-Length:\s*(\d+)/i.exec(buf.subarray(0, idx).toString("utf8"));
+          if (m && buf.length >= idx + 4 + Number(m[1])) {
+            buf = buf.subarray(idx + 4 + Number(m[1]));
+            const body = JSON.stringify({ ok: true, sid: "s-42" });
+            socket.write(`Content-Length: ${body.length}\r\n\r\n${body}`);
+          }
+        }
+        const nl = buf.indexOf(10);
+        if (nl !== -1) {
+          const line = buf.subarray(0, nl).toString("utf8").trim();
+          buf = buf.subarray(nl + 1);
+          socket.end(line === "HELLO s-42" ? "ACK s-42\n" : "ERR\n");
+        }
+      } else if (mode === "chunked") {
+        const nl = buf.indexOf(10);
+        if (nl !== -1) {
+          const msg = buf.subarray(0, nl).toString("utf8");
+          buf = buf.subarray(nl + 1);
+          const body = `ECHO:${msg}`;
+          const hdr = Buffer.allocUnsafe(4);
+          hdr.writeUInt32BE(body.length, 0);
+          socket.end(Buffer.concat([hdr, Buffer.from(body, "utf8")]));
+        }
+      }
+    });
+  }, { allowHalfOpen: true });
+
+  const path = await ctx.manifest([
+    {
+      name: "rpc-capture",
+      tags: ["rpc"],
+      steps: [
+        { send_json: { payload: { hello: 1 }, framing: "content_length" } },
+        {
+          expect_json: {
+            framing: "content_length",
+            rules: { "$.ok": true },
+            capture: { sid: "$.sid" },
+          },
+        },
+        { send_template: "HELLO {{sid}}\n" },
+        { expect_line: { glob: "ACK {{sid}}" } },
+        { expect_eof: true },
+      ],
+    },
+    {
+      name: "chunked-u32be-frame",
+      tags: ["binary"],
+      steps: [
+        { send_chunked: { text: "AB\n", chunk_size: 1, delay_ms: 5 } },
+        { expect_frame: { codec: "u32be", exact: "ECHO:AB" } },
+        { expect_eof: true },
+      ],
+    },
+  ]);
+
+  const res = await invoke("run", path, ctx.address, "--trace");
+  assert.equal(res.code, 0, res.stderr + res.stdout);
+  assert.match(res.stdout, /captured sid = "s-42"/);
+  assert.match(res.stdout, /PASS chunked-u32be-frame/);
+
+  const tagged = await invoke("run", path, ctx.address, "--tag", "binary", "--json");
+  assert.equal(tagged.code, 0, tagged.stderr + tagged.stdout);
+  const parsed = JSON.parse(tagged.stdout);
+  assert.equal(parsed.cases.length, 1);
+  assert.equal(parsed.cases[0].name, "chunked-u32be-frame");
+});
+
+if (process.platform !== "win32") {
+  test("supports client-side half-close send_eof on Unix domain sockets", async t => {
+    const ctx = await context(t);
+    await listen(t, ctx.address, socket => {
+      let buf = Buffer.alloc(0);
+      socket.on("data", chunk => { buf = Buffer.concat([buf, chunk]); });
+      socket.once("end", () => {
+        const body = `EOF:${buf.toString("utf8")}`;
+        const hdr = Buffer.allocUnsafe(4);
+        hdr.writeUInt32BE(body.length, 0);
+        socket.end(Buffer.concat([hdr, Buffer.from(body, "utf8")]));
+      });
+    }, { allowHalfOpen: true });
+
+    const path = await ctx.manifest([
+      {
+        name: "half-close",
+        steps: [
+          { send_text: "DATA" },
+          { send_eof: true },
+          { expect_frame: { codec: "u32be", exact: "EOF:DATA" } },
+          { expect_eof: true },
+        ],
+      },
+    ]);
+    const res = await invoke("run", path, ctx.address);
+    assert.equal(res.code, 0, res.stderr + res.stdout);
+  });
+}
+
+test("saves capture bundles, exports HTML reports, and replays contracts offline", async t => {
+  const ctx = await context(t);
+  await listen(t, ctx.address, socket => {
+    onBytes(socket, 4, () => socket.end("PONG\n"));
+  });
+  const path = await ctx.manifest([
+    {
+      name: "ping",
+      steps: [{ send_text: "PING" }, { expect_line: "PONG" }, { expect_eof: true }],
+    },
+  ]);
+  const capturePath = ctx.address.startsWith("\\\\.\\pipe\\")
+    ? join(tmpdir(), `sockcase-cap-${randomUUID()}.json`)
+    : path + ".cap.json";
+  const htmlPath = ctx.address.startsWith("\\\\.\\pipe\\")
+    ? join(tmpdir(), `sockcase-rep-${randomUUID()}.html`)
+    : path + ".html";
+  t.after(async () => {
+    await rm(capturePath, { force: true });
+    await rm(htmlPath, { force: true });
+  });
+
+  const live = await invoke(
+    "run",
+    path,
+    ctx.address,
+    "--save-capture",
+    capturePath,
+    "--html",
+    htmlPath,
+  );
+  assert.equal(live.code, 0, live.stderr + live.stdout);
+
+  const replayed = await invoke("replay", path, capturePath, "--trace");
+  assert.equal(replayed.code, 0, replayed.stderr + replayed.stdout);
+  assert.match(replayed.stdout, /PASS ping \(3 steps\)/);
+
+  const strictPath = await ctx.manifest([
+    {
+      name: "ping",
+      steps: [{ send_text: "PING" }, { expect_text: "NOPE\n" }, { expect_eof: true }],
+    },
+  ]);
+  const regressed = await invoke("replay", strictPath, capturePath);
+  assert.equal(regressed.code, 1);
+  assert.match(regressed.stdout, /diff near byte 1/);
 });
