@@ -27,7 +27,7 @@ extern "js" fn connect_local(
   #|   let socket;
   #|   try {
   #|     const net = process.getBuiltinModule("node:net");
-  #|     socket = net.createConnection({ path });
+  #|     socket = net.createConnection({ path, allowHalfOpen: true });
   #|   } catch (e) {
   #|     queueMicrotask(() => error(e.code || e.message));
   #|     return null;
@@ -55,6 +55,20 @@ extern "js" fn write_socket(
   #|       if (err) error(err.code || err.message);
   #|       else complete();
   #|     });
+  #|   } catch (e) {
+  #|     error(e.code || e.message);
+  #|   }
+  #| }
+
+///|
+extern "js" fn half_close_socket(
+  socket : Socket,
+  complete : () -> Unit,
+  error : (String) -> Unit,
+) =
+  #| (socket, complete, error) => {
+  #|   try {
+  #|     socket.end(() => complete());
   #|   } catch (e) {
   #|     error(e.code || e.message);
   #|   }

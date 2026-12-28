@@ -47,3 +47,21 @@ extern "js" fn read_manifest(
   #|   }
   #|   success(source);
   #| }
+
+///|
+extern "js" fn write_output_file(
+  path : String,
+  content : String,
+  success : () -> Unit,
+  error : (String) -> Unit,
+) =
+  #| (path, content, success, error) => {
+  #|   const fs = process.getBuiltinModule("node:fs");
+  #|   try {
+  #|     fs.writeFileSync(path, content, "utf8");
+  #|   } catch (e) {
+  #|     error(e.message);
+  #|     return;
+  #|   }
+  #|   success();
+  #| }
