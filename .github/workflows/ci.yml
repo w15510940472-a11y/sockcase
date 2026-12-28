@@ -21,8 +21,10 @@ jobs:
       - uses: hustcer/setup-moonbit@9199da0ab63ea0c0bab1dc15f03d76e17ed4f75f # v1.22
         with:
           version: latest
+      - run: moon version --all
       - run: moon fmt --check
       - run: moon check --target all --deny-warn
+      - run: moon test --target wasm-gc --deny-warn
       - run: moon test --target js --deny-warn
       - run: moon build --target js
       - run: node --test tests/cli.test.mjs
