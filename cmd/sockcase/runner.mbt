@@ -133,18 +133,35 @@ fn run_case(
 }
 
 ///|
-fn run_suite(suite : @spec.Suite, endpoint : String, json~ : Bool) -> Unit {
+fn run_suite(
+  suite : @spec.Suite,
+  endpoint : String,
+  format : String,
+  filter : String?,
+) -> Unit {
+  let selected : Array[@spec.Case] = []
+  for c in suite.cases {
+    match filter {
+      Some(name) if c.name != name => continue
+      _ => selected.push(c)
+    }
+  }
+  if selected.is_empty() {
+    stderr_line("no matching case found")
+    exit_code(2)
+    return
+  }
   let results : Array[CaseResult] = []
   fn next_case(index : Int32) {
-    if index == suite.cases.length() {
-      finish_report(results, json~)
+    if index == selected.length() {
+      finish_report(results, format)
       return
     }
-    let spec = suite.cases[index]
+    let spec = selected[index]
     run_case(spec, endpoint, (step, failure) => {
       let result : CaseResult = { name: spec.name, step, failure, }
       results.push(result)
-      if !json {
+      if format == "text" {
         result.print()
       }
       next_case(index + 1)

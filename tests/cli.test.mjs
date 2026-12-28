@@ -145,3 +145,21 @@ test("reports stable machine-readable failures without human output", async t =>
     [{ name: "missing", passed: false, step: 0 }]);
   assert.match(report.cases[0].message, /^socket error: /);
 });
+
+test("supports --filter case selection and --junit XML output", async t => {
+  const ctx = await context(t);
+  await listen(t, ctx.address, socket => {
+    onBytes(socket, 4, () => socket.end("OK\n"));
+  });
+  const path = await ctx.manifest([
+    { name: "alpha", steps: [{ send_text: "PING" }, { expect_text: "OK\n" }, { expect_eof: true }] },
+    { name: "beta", steps: [{ send_text: "FAIL" }, { expect_text: "NOPE" }] },
+  ]);
+  const res = await invoke("run", path, ctx.address, "--junit", "--filter", "alpha");
+  assert.equal(res.code, 0, res.stderr + res.stdout);
+  assert.match(res.stdout, /<testsuite name="sockcase" tests="1" failures="0">/);
+  assert.match(res.stdout, /name="alpha"/);
+
+  const missing = await invoke("run", path, ctx.address, "--filter", "does-not-exist");
+  assert.equal(missing.code, 2);
+});

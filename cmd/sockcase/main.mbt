@@ -1,7 +1,9 @@
 ///|
 fn show_usage(write : (String) -> Unit) -> Unit {
   write("Usage: sockcase check <suite.json>")
-  write("       sockcase run <suite.json> <local-endpoint> [--json]")
+  write(
+    "       sockcase run <suite.json> <local-endpoint> [--json | --junit] [--filter <case-name>]",
+  )
 }
 
 ///|
@@ -26,9 +28,14 @@ fn load_suite(path : String, run : (@spec.Suite) -> Unit) -> Unit {
 }
 
 ///|
-fn run_from_file(path : String, endpoint : String, json~ : Bool) -> Unit {
+fn run_from_file(
+  path : String,
+  endpoint : String,
+  format : String,
+  filter : String?,
+) -> Unit {
   if local_endpoint(endpoint) {
-    load_suite(path, suite => run_suite(suite, endpoint, json~))
+    load_suite(path, suite => run_suite(suite, endpoint, format, filter))
   } else {
     input_error("expected a Unix socket path or a local Windows named pipe")
   }
@@ -36,18 +43,48 @@ fn run_from_file(path : String, endpoint : String, json~ : Bool) -> Unit {
 
 ///|
 fn main {
-  match cli_args() {
+  let args = cli_args()
+  match args {
     ["--help"] | ["-h"] => show_usage(stdout_line)
     ["check", path] =>
       load_suite(path, suite => {
         stdout_line("Valid suite: \{suite.cases.length()} case(s)")
       })
-    ["run", path, endpoint] => run_from_file(path, endpoint, json=false)
-    ["run", path, endpoint, "--json"] =>
-      run_from_file(path, endpoint, json=true)
-    _ => {
-      show_usage(stderr_line)
-      exit_code(2)
-    }
+    _ =>
+      if args.length() >= 3 && args[0] == "run" {
+        let path = args[1]
+        let endpoint = args[2]
+        let mut format = "text"
+        let mut filter : String? = None
+        let mut i = 3
+        while i < args.length() {
+          match args[i] {
+            "--json" => {
+              format = "json"
+              i += 1
+            }
+            "--junit" => {
+              format = "junit"
+              i += 1
+            }
+            "--filter" =>
+              if i + 1 < args.length() {
+                filter = Some(args[i + 1])
+                i += 2
+              } else {
+                input_error("--filter requires a case name")
+                return
+              }
+            other => {
+              input_error("unknown option: \{other}")
+              return
+            }
+          }
+        }
+        run_from_file(path, endpoint, format, filter)
+      } else {
+        show_usage(stderr_line)
+        exit_code(2)
+      }
   }
 }
