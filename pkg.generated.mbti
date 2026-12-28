@@ -1,4 +1,4 @@
-// Generated using `moon info`, DON'T EDIT IT
+// Generated file, DON'T EDIT IT
 package "w15510940472-a11y/sockcase"
 
 import {
@@ -6,7 +6,13 @@ import {
 }
 
 // Values
+pub fn format_byte_diff(Bytes, Bytes, Int32, window? : Int32) -> String
+
+pub fn format_hex_ascii(Bytes) -> String
+
 pub fn parse_suite(StringView) -> Suite raise ManifestError
+
+pub fn run_memory(Case, Array[Bytes], close_after? : Bool) -> MemoryOutcome
 
 // Errors
 #derive(@debug.Debug)
@@ -28,6 +34,25 @@ pub(all) struct Case {
   name : String
   timeout_ms : Int32
   steps : Array[Step]
+}
+
+type CaseBuilder
+pub fn CaseBuilder::build(Self) -> Case
+pub fn CaseBuilder::expect_bytes(Self, Bytes) -> Self
+pub fn CaseBuilder::expect_eof(Self) -> Self
+pub fn CaseBuilder::expect_text(Self, String) -> Self
+pub fn CaseBuilder::new(String) -> Self
+pub fn CaseBuilder::quiet_ms(Self, Int32) -> Self
+pub fn CaseBuilder::send_bytes(Self, Bytes) -> Self
+pub fn CaseBuilder::send_text(Self, String) -> Self
+pub fn CaseBuilder::timeout_ms(Self, Int32) -> Self
+
+#derive(Eq, @debug.Debug)
+pub(all) struct MemoryOutcome {
+  passed : Bool
+  step : Int32
+  sent : Array[Bytes]
+  message : String?
 }
 
 type Session
