@@ -25,5 +25,8 @@ jobs:
       - run: moon test --target wasm-gc --deny-warn
       - run: moon test --target js --deny-warn
       - run: moon build --target js
+      - run: moon run cmd/sockcase --target js -- check examples/daemon.suite.json --verbose
+      - run: moon run cmd/sockcase --target js -- check examples/framed-rpc.suite.json --verbose
       - run: node --test tests/cli.test.mjs
       - run: node examples/run-demo.mjs --json
+      - run: node examples/run-rpc-demo.mjs
