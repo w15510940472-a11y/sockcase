@@ -3,16 +3,59 @@ package "w15510940472-a11y/sockcase"
 
 import {
   "moonbitlang/core/debug",
+  "moonbitlang/core/json",
 }
 
 // Values
+pub fn encode_frame(Bytes, FrameCodec) -> Bytes
+
+pub fn find_subbytes(Array[Byte], Int32, Bytes) -> Int32?
+
 pub fn format_byte_diff(Bytes, Bytes, Int32, window? : Int32) -> String
+
+pub fn format_capture_bundle(Array[CaseReport]) -> String
 
 pub fn format_hex_ascii(Bytes) -> String
 
+pub fn format_html_report(Array[CaseReport], title? : String) -> String
+
+pub fn format_json_report(Array[CaseReport], include_transcript? : Bool) -> String
+
+pub fn format_junit_report(Array[CaseReport]) -> String
+
+pub fn format_text_report(Array[CaseReport]) -> String
+
+pub fn format_trace_report(Array[CaseReport]) -> String
+
+pub fn glob_match(String, String) -> Bool
+
+pub fn interpolate_json(@json.Json, Map[String, String]) -> Result[@json.Json, String]
+
+pub fn interpolate_template(String, Map[String, String]) -> Result[String, String]
+
+pub fn match_text(String, TextMatch, Map[String, String]) -> Result[Unit, String]
+
+pub fn parse_capture_bundle(StringView) -> Array[CaseCapture] raise ManifestError
+
 pub fn parse_suite(StringView) -> Suite raise ManifestError
 
+pub fn parse_suite_bundle(StringView) -> SuiteBundle raise ManifestError
+
+pub fn query_json_path(@json.Json, String) -> Result[@json.Json, String]
+
+pub fn replay_suite(SuiteBundle, Array[CaseCapture], filter? : String?, tag? : String?) -> Result[Array[CaseReport], String]
+
 pub fn run_memory(Case, Array[Bytes], close_after? : Bool) -> MemoryOutcome
+
+pub fn run_memory_detailed(Case, Array[Bytes], close_after? : Bool, vars? : Map[String, String]) -> MemoryDetailedOutcome
+
+pub fn select_cases(SuiteBundle, String?, String?) -> Array[Case]
+
+pub fn slice_array_bytes(Array[Byte], Int32, Int32) -> Bytes
+
+pub fn try_decode_frame(Array[Byte], Int32, FrameCodec, Int32) -> Result[(Bytes, Int32)?, String]
+
+pub fn verify_json_rules(Bytes, Array[JsonRule], Array[CaptureSpec], Map[String, String]) -> Result[Array[(String, String)], String]
 
 // Errors
 #derive(@debug.Debug)
@@ -24,10 +67,18 @@ pub fn ManifestError::message(Self) -> String
 // Types and methods
 pub(all) enum Action {
   Write(Bytes)
+  HalfClose
+  Delay(Int32)
   Await(Int32)
   QuietFor(Int32)
   Pass
   Fail(String)
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) struct CaptureSpec {
+  path : String
+  var_name : String
 }
 
 pub(all) struct Case {
@@ -40,12 +91,70 @@ type CaseBuilder
 pub fn CaseBuilder::build(Self) -> Case
 pub fn CaseBuilder::expect_bytes(Self, Bytes) -> Self
 pub fn CaseBuilder::expect_eof(Self) -> Self
+pub fn CaseBuilder::expect_frame(Self, FrameCodec, matcher? : TextMatch?, hex_exact? : Bytes?, save_as? : String?) -> Self
+pub fn CaseBuilder::expect_json(Self, Array[JsonRule], captures? : Array[CaptureSpec], codec? : FrameCodec) -> Self
+pub fn CaseBuilder::expect_line(Self, matcher? : TextMatch?, save_as? : String?) -> Self
 pub fn CaseBuilder::expect_text(Self, String) -> Self
+pub fn CaseBuilder::expect_until(Self, Bytes, matcher? : TextMatch?, save_as? : String?, max_bytes? : Int32) -> Self
 pub fn CaseBuilder::new(String) -> Self
 pub fn CaseBuilder::quiet_ms(Self, Int32) -> Self
 pub fn CaseBuilder::send_bytes(Self, Bytes) -> Self
+pub fn CaseBuilder::send_chunked(Self, Bytes, Int32, delay_ms? : Int32) -> Self
+pub fn CaseBuilder::send_eof(Self) -> Self
+pub fn CaseBuilder::send_json(Self, @json.Json, framing? : FrameCodec) -> Self
+pub fn CaseBuilder::send_template(Self, String, is_hex? : Bool) -> Self
 pub fn CaseBuilder::send_text(Self, String) -> Self
 pub fn CaseBuilder::timeout_ms(Self, Int32) -> Self
+
+pub(all) struct CaseCapture {
+  case_name : String
+  chunks : Array[Bytes]
+  close_after : Bool
+}
+
+pub(all) struct CaseReport {
+  name : String
+  step : Int32
+  failure : String?
+  detail : String?
+  transcript : Transcript?
+}
+pub fn CaseReport::format_line(Self) -> String
+
+#derive(Eq, @debug.Debug)
+pub(all) enum FrameCodec {
+  Line(strip_cr~ : Bool)
+  ContentLength
+  U16BE
+  U16LE
+  U32BE
+  U32LE
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) enum JsonOp {
+  Eq(@json.Json)
+  Contains(String)
+  Exists
+  TypeOf(String)
+  MinLen(Int32)
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) struct JsonRule {
+  path : String
+  op : JsonOp
+}
+
+pub(all) struct MemoryDetailedOutcome {
+  passed : Bool
+  step : Int32
+  sent : Array[Bytes]
+  message : String?
+  detail : String?
+  vars : Map[String, String]
+  transcript : Transcript
+}
 
 #derive(Eq, @debug.Debug)
 pub(all) struct MemoryOutcome {
@@ -57,22 +166,74 @@ pub(all) struct MemoryOutcome {
 
 type Session
 pub fn Session::end(Self) -> Unit
+pub fn Session::failure_detail(Self) -> String?
+pub fn Session::half_closed(Self) -> Unit
 pub fn Session::new(Case) -> Self
+pub fn Session::new_with_vars(Case, Map[String, String]) -> Self
 pub fn Session::next(Self) -> Action
 pub fn Session::receive(Self, Bytes) -> Unit
 pub fn Session::step(Self) -> Int32
 pub fn Session::timed_out(Self, Int32) -> Unit
+pub fn Session::transcript(Self) -> Transcript
+pub fn Session::vars(Self) -> Map[String, String]
 pub fn Session::written(Self) -> Unit
 
 pub(all) enum Step {
   Send(Bytes)
+  SendTemplate(String, is_hex~ : Bool)
+  SendChunked(Bytes, Int32, Int32)
+  SendJson(@json.Json, framing~ : FrameCodec)
+  SendEof
   Expect(Bytes)
+  ExpectUntil(Bytes, matcher~ : TextMatch?, save_as~ : String?, max_bytes~ : Int32)
+  ExpectFrame(FrameCodec, matcher~ : TextMatch?, hex_exact~ : Bytes?, save_as~ : String?)
+  ExpectJson(FrameCodec, Array[JsonRule], Array[CaptureSpec])
   ExpectEof
   Quiet(Int32)
 }
 
 pub(all) struct Suite {
   cases : Array[Case]
+}
+
+pub(all) struct SuiteBundle {
+  suite : Suite
+  vars : Map[String, String]
+  tags : Map[String, Array[String]]
+  descriptions : Map[String, String]
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) enum TextMatch {
+  Exact(String)
+  Prefix(String)
+  Suffix(String)
+  Contains(String)
+  Glob(String)
+}
+
+type Transcript
+pub fn Transcript::case_name(Self) -> String
+pub fn Transcript::events(Self) -> Array[WireEvent]
+pub fn Transcript::format_trace(Self) -> String
+pub fn Transcript::inbound_chunks(Self) -> Array[Bytes]
+pub fn Transcript::new(String) -> Self
+pub fn Transcript::record_capture(Self, Int32, String, String) -> Unit
+pub fn Transcript::record_failure(Self, Int32, String, String?) -> Unit
+pub fn Transcript::record_half_close(Self, Int32) -> Unit
+pub fn Transcript::record_quiet(Self, Int32, Int32) -> Unit
+pub fn Transcript::record_rx(Self, Bytes) -> Unit
+pub fn Transcript::record_tx(Self, Int32, Bytes) -> Unit
+pub fn Transcript::to_capture_json(Self) -> @json.Json
+
+#derive(Eq, @debug.Debug)
+pub(all) enum WireEvent {
+  Tx(step~ : Int32, bytes~ : Bytes)
+  Rx(bytes~ : Bytes)
+  HalfClosed(step~ : Int32)
+  QuietElapsed(step~ : Int32, ms~ : Int32)
+  Captured(step~ : Int32, name~ : String, value~ : String)
+  Failed(step~ : Int32, reason~ : String, detail~ : String?)
 }
 
 // Type aliases

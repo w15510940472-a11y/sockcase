@@ -37,6 +37,47 @@ pub fn CaseBuilder::send_bytes(
 }
 
 ///|
+/// Append a template-interpolated write step (`{{var}}`).
+pub fn CaseBuilder::send_template(
+  self : CaseBuilder,
+  template : String,
+  is_hex~ : Bool = false,
+) -> CaseBuilder {
+  self.steps.push(SendTemplate(template, is_hex~))
+  self
+}
+
+///|
+/// Append a fragmented client write step split into chunks of `chunk_size` bytes.
+pub fn CaseBuilder::send_chunked(
+  self : CaseBuilder,
+  bytes : Bytes,
+  chunk_size : Int32,
+  delay_ms~ : Int32 = 0,
+) -> CaseBuilder {
+  self.steps.push(SendChunked(bytes, chunk_size, delay_ms))
+  self
+}
+
+///|
+/// Append a framed JSON write step.
+pub fn CaseBuilder::send_json(
+  self : CaseBuilder,
+  payload : Json,
+  framing~ : FrameCodec = Line(strip_cr=true),
+) -> CaseBuilder {
+  self.steps.push(SendJson(payload, framing~))
+  self
+}
+
+///|
+/// Append a client-side write half-close step (`shutdown(SHUT_WR)` / `socket.end()`).
+pub fn CaseBuilder::send_eof(self : CaseBuilder) -> CaseBuilder {
+  self.steps.push(SendEof)
+  self
+}
+
+///|
 /// Append an exact UTF-8 byte expectation step.
 pub fn CaseBuilder::expect_text(
   self : CaseBuilder,
@@ -53,6 +94,57 @@ pub fn CaseBuilder::expect_bytes(
   bytes : Bytes,
 ) -> CaseBuilder {
   self.steps.push(Expect(bytes))
+  self
+}
+
+///|
+/// Append a delimited read step (`expect_until`) with optional pattern assertion and capture.
+pub fn CaseBuilder::expect_until(
+  self : CaseBuilder,
+  delimiter : Bytes,
+  matcher~ : TextMatch? = None,
+  save_as~ : String? = None,
+  max_bytes~ : Int32 = max_payload_bytes,
+) -> CaseBuilder {
+  self.steps.push(ExpectUntil(delimiter, matcher~, save_as~, max_bytes~))
+  self
+}
+
+///|
+/// Append a newline-delimited line expectation step (strips optional `\r`).
+pub fn CaseBuilder::expect_line(
+  self : CaseBuilder,
+  matcher~ : TextMatch? = None,
+  save_as~ : String? = None,
+) -> CaseBuilder {
+  self.steps.push(
+    ExpectFrame(Line(strip_cr=true), matcher~, hex_exact=None, save_as~),
+  )
+  self
+}
+
+///|
+/// Append a framed protocol expectation step (`u16be`/`u32be`/`content_length`/`line`).
+pub fn CaseBuilder::expect_frame(
+  self : CaseBuilder,
+  codec : FrameCodec,
+  matcher~ : TextMatch? = None,
+  hex_exact~ : Bytes? = None,
+  save_as~ : String? = None,
+) -> CaseBuilder {
+  self.steps.push(ExpectFrame(codec, matcher~, hex_exact~, save_as~))
+  self
+}
+
+///|
+/// Append a framed JSON structural assertion and variable capture step.
+pub fn CaseBuilder::expect_json(
+  self : CaseBuilder,
+  rules : Array[JsonRule],
+  captures~ : Array[CaptureSpec] = [],
+  codec~ : FrameCodec = Line(strip_cr=true),
+) -> CaseBuilder {
+  self.steps.push(ExpectJson(codec, rules, captures))
   self
 }
 
@@ -93,15 +185,27 @@ pub(all) struct MemoryOutcome {
 }
 
 ///|
-/// Drive a `Case` state machine deterministically against pre-scripted peer chunks.
-/// Each incoming chunk in `inbound_chunks` is fed when `Session::next` reaches `Await`;
-/// once chunks are exhausted, `close_after` controls whether EOF is delivered.
-pub fn run_memory(
+/// Detailed deterministic simulation outcome including wire transcript and captured variables.
+pub(all) struct MemoryDetailedOutcome {
+  passed : Bool
+  step : Int32
+  sent : Array[Bytes]
+  message : String?
+  detail : String?
+  vars : Map[String, String]
+  transcript : Transcript
+}
+
+///|
+/// Drive a `Case` state machine deterministically against pre-scripted peer chunks,
+/// returning the full transcript, failure hex diff, and captured variables.
+pub fn run_memory_detailed(
   spec : Case,
   inbound_chunks : Array[Bytes],
   close_after~ : Bool = true,
-) -> MemoryOutcome {
-  let session = Session::new(spec)
+  vars~ : Map[String, String] = Map([]),
+) -> MemoryDetailedOutcome {
+  let session = Session::new_with_vars(spec, vars)
   let sent : Array[Bytes] = []
   let mut chunk_idx = 0
   let mut eof_sent = false
@@ -110,22 +214,31 @@ pub fn run_memory(
     guard_iters += 1
     match session.next() {
       Pass =>
-        return { passed: true, step: session.step() - 1, sent, message: None, }
+        return {
+          passed: true,
+          step: session.step() - 1,
+          sent,
+          message: None,
+          detail: None,
+          vars: session.vars(),
+          transcript: session.transcript(),
+        }
       Fail(msg) =>
         return {
           passed: false,
           step: session.step(),
           sent,
           message: Some(msg),
+          detail: session.failure_detail(),
+          vars: session.vars(),
+          transcript: session.transcript(),
         }
       Write(bytes) => {
         sent.push(bytes)
         session.written()
       }
-      QuietFor(_) =>
-        // Pure deterministic simulation advances quiet timers immediately unless
-        // unread bytes arrived in `receive`.
-        session.timed_out(session.step())
+      HalfClose => session.half_closed()
+      Delay(_) | QuietFor(_) => session.timed_out(session.step())
       Await(_) =>
         if chunk_idx < inbound_chunks.length() {
           session.receive(inbound_chunks[chunk_idx])
@@ -143,5 +256,26 @@ pub fn run_memory(
     step: session.step(),
     sent,
     message: Some("memory runner iteration limit exceeded"),
+    detail: session.failure_detail(),
+    vars: session.vars(),
+    transcript: session.transcript(),
+  }
+}
+
+///|
+/// Drive a `Case` state machine deterministically against pre-scripted peer chunks.
+/// Each incoming chunk in `inbound_chunks` is fed when `Session::next` reaches `Await`;
+/// once chunks are exhausted, `close_after` controls whether EOF is delivered.
+pub fn run_memory(
+  spec : Case,
+  inbound_chunks : Array[Bytes],
+  close_after~ : Bool = true,
+) -> MemoryOutcome {
+  let full = run_memory_detailed(spec, inbound_chunks, close_after~)
+  {
+    passed: full.passed,
+    step: full.step,
+    sent: full.sent,
+    message: full.message,
   }
 }
